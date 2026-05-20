@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>協力！巨大ピザ・トッピング - おひろめモード</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            transition: opacity 0.5s;
+        }
+        .status-box {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 15px;
+            font-size: 20px;
+            font-weight: bold;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            pointer-events: auto;
+        }
+        #order-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 8px 25px;
+            border-radius: 50px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+        }
+        .order-emoji { font-size: 28px; }
+        .order-text { font-size: 20px; font-weight: 900; color: #333; }
+        
+        #fever-bar-container {
+            width: 150px;
+            height: 10px;
+            background: #444;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        #fever-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #ffeb3b, #ff9800);
+            transition: width 0.3s;
+        }
+
+        #start-screen {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            color: white;
+            text-align: center;
+        }
+        .btn-start {
+            background: linear-gradient(135deg, #4caf50, #2e7d32);
+            padding: 15px 50px;
+            border-radius: 50px;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 20px;
+            pointer-events: auto;
+            box-shadow: 0 10px 25px rgba(76, 175, 80, 0.4);
+        }
+        .order-shake { animation: shake 0.5s; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(-50%) rotate(0deg); }
+            25% { transform: translateX(-52%) rotate(-2deg); }
+            75% { transform: translateX(-48%) rotate(2deg); }
+        }
+        #time-up {
+            position: fixed;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-size: 80px;
+            font-weight: 900;
+            color: #ffeb3b;
+            text-shadow: 0 0 30px rgba(255,255,255,0.8);
+            z-index: 2000;
+            pointer-events: none;
+            transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #time-up.show { transform: translate(-50%, -50%) scale(1); }
+        
+        #presentation-title {
+            position: fixed;
+            top: 15%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 40px;
+            font-weight: 900;
+            opacity: 0;
+            transition: opacity 1s;
+            z-index: 1500;
+            text-align: center;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+<div id="time-up">できた！！</div>
+<div id="presentation-title">✨ 本日の特製ピザ ✨</div>
+
+<div id="ui-layer">
+    <div class="flex justify-between items-start w-full">
+        <div class="status-box">
+            <div>SCORE: <span id="score">0</span></div>
+            <div id="timer-box">TIME: <span id="timer">45</span>s</div>
+        </div>
+        <div class="status-box items-end">
+            <div>FEVER</div>
+            <div id="fever-bar-container"><div id="fever-bar"></div></div>
+        </div>
+    </div>
+
+    <div id="order-container">
+        <span class="order-emoji" id="target-emoji">🍅</span>
+        <span class="order-text">あと <span id="target-count">3</span> つ</span>
+    </div>
+</div>
+
+<div id="start-screen">
+    <h1 class="text-6xl font-black mb-4">PIZZA PARTY</h1>
+    <p class="text-xl text-gray-300">タップでおいしくトッピング！<br>最後にピザをおひろめするよ！</p>
+    <div class="btn-start" onclick="startGame()">開店する（スタート）</div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+    const timerBox = document.getElementById('timer-box');
+    const feverBar = document.getElementById('fever-bar');
+    const targetEmojiEl = document.getElementById('target-emoji');
+    const targetCountEl = document.getElementById('target-count');
+    const orderContainer = document.getElementById('order-container');
+    const startScreen = document.getElementById('start-screen');
+    const timeUpEl = document.getElementById('time-up');
+    const uiLayer = document.getElementById('ui-layer');
+    const presentationTitle = document.getElementById('presentation-title');
+
+    let width, height;
+    let score = 0;
+    let timeLeft = 45;
+    let gameActive = false;
+    let isPresenting = false; // おひろめ中かどうか
+    let pizzaRotation = 0;
+    let pizzaScale = 1.0;
+    let feverAmount = 0;
+    let isFever = false;
+
+    let currentOrder = { type: null, count: 0, current: 0 };
+
+    const ingredientsOnPizza = []; 
+    const conveyorIngredients = []; 
+    const activeTouches = new Map(); 
+    const particles = [];
+
+    const INGREDIENT_TYPES = [
+        { name: 'Tomato', color: '#ff5252', emoji: '🍅' },
+        { name: 'Cheese', color: '#ffd740', emoji: '🧀' },
+        { name: 'Basil', color: '#4caf50', emoji: '🌿' },
+        { name: 'Salami', color: '#d32f2f', emoji: '🍖' },
+        { name: 'Mushroom', color: '#bdbdbd', emoji: '🍄' }
+    ];
+
+    function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function startGame() {
+        startScreen.style.display = 'none';
+        timeUpEl.classList.remove('show');
+        presentationTitle.style.opacity = '0';
+        uiLayer.style.opacity = '1';
+        score = 0;
+        timeLeft = 45;
+        feverAmount = 0;
+        isFever = false;
+        isPresenting = false;
+        pizzaScale = 1.0;
+        gameActive = true;
+        ingredientsOnPizza.length = 0;
+        conveyorIngredients.length = 0;
+        updateScore();
+        nextOrder();
+        
+        const timerInterval = setInterval(() => {
+            if (!gameActive || isPresenting) {
+                clearInterval(timerInterval);
+                return;
+            }
+            if (!isFever) {
+                timeLeft--;
+                if (timeLeft <= 5) {
+                    timerBox.style.color = '#ff5252';
+                } else {
+                    timerBox.style.color = 'white';
+                }
+            }
+            timerEl.innerText = timeLeft;
+            if (timeLeft <= 0) startPresentation();
+        }, 1000);
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function startPresentation() {
+        gameActive = false;
+        isPresenting = true;
+        uiLayer.style.opacity = '0';
+        timeUpEl.classList.add('show');
+        
+        // 数秒後に「おひろめ」開始
+        setTimeout(() => {
+            timeUpEl.classList.remove('show');
+            presentationTitle.style.opacity = '1';
+            
+            // さらに数秒後に最終スコア画面へ
+            setTimeout(() => {
+                endGame();
+            }, 5000);
+        }, 1500);
+    }
+
+    function endGame() {
+        isPresenting = false;
+        startScreen.style.display = 'flex';
+        startScreen.querySelector('h1').innerText = "おいしそう！";
+        startScreen.querySelector('p').innerHTML = `今回のピザの価値（SCORE）<br><span class="text-5xl text-yellow-400 font-black">${score}</span>`;
+        startScreen.querySelector('.btn-start').innerText = "もう一度焼く！";
+        presentationTitle.style.opacity = '0';
+    }
+
+    function nextOrder() {
+        const type = INGREDIENT_TYPES[Math.floor(Math.random() * INGREDIENT_TYPES.length)];
+        currentOrder = {
+            type: type,
+            count: 2 + Math.floor(Math.random() * 2),
+            current: 0
+        };
+        targetEmojiEl.innerText = type.emoji;
+        targetCountEl.innerText = currentOrder.count;
+        orderContainer.classList.add('order-shake');
+        setTimeout(() => orderContainer.classList.remove('order-shake'), 500);
+    }
+
+    function spawnIngredient() {
+        if (!gameActive || isPresenting) return;
+        const limit = isFever ? 20 : 10;
+        if (conveyorIngredients.length > limit) return;
+
+        const conveyorY = height - 80;
+        conveyorIngredients.push({
+            id: Date.now() + Math.random(),
+            type: INGREDIENT_TYPES[Math.floor(Math.random() * INGREDIENT_TYPES.length)],
+            x: width + 50,
+            y: conveyorY + (Math.random() - 0.5) * 20,
+            vx: (isFever ? -4 : -1.5) - Math.random() * 0.5,
+            isDragged: false,
+            autoFlying: false,
+            flyProgress: 0,
+            startX: 0,
+            startY: 0
+        });
+    }
+
+    setInterval(spawnIngredient, 1200);
+
+    function createParticle(x, y, color, count = 8) {
+        for (let i = 0; i < count; i++) {
+            particles.push({
+                x, y,
+                vx: (Math.random() - 0.5) * 10,
+                vy: (Math.random() - 0.5) * 10,
+                life: 1.0,
+                color: color,
+                size: 3 + Math.random() * 3
+            });
+        }
+    }
+
+    function updateScore() {
+        scoreEl.innerText = score;
+        feverBar.style.width = `${feverAmount}%`;
+    }
+
+    function gameLoop() {
+        if (!gameActive && !isPresenting) return;
+
+        ctx.clearRect(0, 0, width, height);
+
+        const centerX = width / 2;
+        const centerY = isPresenting ? height / 2 + 50 : height / 2 - 40;
+        const basePizzaRadius = Math.min(width, height) * 0.4;
+        
+        // おひろめ中はピザをズーム＆ゆっくり回転
+        if (isPresenting) {
+            pizzaScale = Math.min(pizzaScale + 0.005, 1.4);
+            pizzaRotation += 0.005;
+        }
+        const pizzaRadius = basePizzaRadius * pizzaScale;
+
+        // --- 1. ベルトコンベア背景 (おひろめ中は非表示) ---
+        if (!isPresenting) {
+            ctx.fillStyle = isFever ? '#1b5e20' : '#2a2a2a';
+            ctx.fillRect(0, height - 130, width, 130);
+            ctx.strokeStyle = '#3a3a3a';
+            ctx.lineWidth = 4;
+            const speedFactor = isFever ? 40 : 80;
+            for(let i=0; i<width; i+=100) {
+                ctx.beginPath();
+                ctx.moveTo(i + (Date.now()/speedFactor % 100), height - 130);
+                ctx.lineTo(i + (Date.now()/speedFactor % 100), height);
+                ctx.stroke();
+            }
+        }
+
+        // --- 2. ピザ生地 ---
+        if (!isPresenting) {
+            pizzaRotation += isFever ? 0.015 : 0.004;
+        }
+        
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.rotate(pizzaRotation);
+
+        // Shadow for presentation
+        if (isPresenting) {
+            ctx.shadowBlur = 40;
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        }
+
+        // Crust
+        ctx.fillStyle = '#f3e5ab'; 
+        ctx.beginPath(); ctx.arc(0, 0, pizzaRadius, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd54f'; 
+        ctx.beginPath(); ctx.arc(0, 0, pizzaRadius * 0.94, 0, Math.PI * 2); ctx.fill();
+
+        ctx.shadowBlur = 0;
+        // Sauce
+        ctx.fillStyle = '#d32f2f'; 
+        ctx.beginPath(); ctx.arc(0, 0, pizzaRadius * 0.88, 0, Math.PI * 2); ctx.fill();
+
+        // トッピング描画
+        ingredientsOnPizza.forEach(ing => {
+            ctx.save();
+            ctx.rotate(ing.angle);
+            ctx.font = `${pizzaRadius * 0.18}px serif`; // 半径に比例させる
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(ing.type.emoji, ing.relativeDist * pizzaRadius, 0);
+            ctx.restore();
+        });
+        ctx.restore();
+
+        // --- 3. 流れる具材 (おひろめ中は非表示) ---
+        if (!isPresenting) {
+            for (let i = conveyorIngredients.length - 1; i >= 0; i--) {
+                const ing = conveyorIngredients[i];
+                if (ing.autoFlying) {
+                    ing.flyProgress += 0.08;
+                    const t = ing.flyProgress;
+                    ing.x = ing.startX + (centerX - ing.startX) * t;
+                    ing.y = ing.startY + (centerY - ing.startY) * t - Math.sin(t * Math.PI) * 100;
+                    if (t >= 1) {
+                        addToPizza(ing);
+                        conveyorIngredients.splice(i, 1);
+                        continue;
+                    }
+                } else if (!ing.isDragged) {
+                    ing.x += ing.vx;
+                }
+                if (ing.x < -100) { conveyorIngredients.splice(i, 1); continue; }
+                ctx.font = '70px serif';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(ing.type.emoji, ing.x, ing.y);
+            }
+        }
+
+        // --- 4. パーティクル ---
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.life -= 0.03;
+            if (p.life <= 0) { particles.splice(i, 1); continue; }
+            ctx.globalAlpha = p.life;
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1.0;
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function addToPizza(ing) {
+        const centerX = width / 2;
+        const centerY = height / 2 - 40;
+        const pizzaRadius = Math.min(width, height) * 0.4;
+        
+        const angleOnPizza = Math.random() * Math.PI * 2 - pizzaRotation;
+        const dist = (0.2 + Math.random() * 0.6);
+
+        ingredientsOnPizza.push({
+            type: ing.type,
+            angle: angleOnPizza,
+            relativeDist: dist
+        });
+        
+        createParticle(centerX, centerY, ing.type.color);
+
+        let pts = 10;
+        if (ing.type.name === currentOrder.type.name) {
+            pts += 20;
+            currentOrder.current++;
+            targetCountEl.innerText = Math.max(0, currentOrder.count - currentOrder.current);
+            
+            if (currentOrder.current >= currentOrder.count) {
+                score += 150;
+                timeLeft = Math.min(timeLeft + 8, 60);
+                feverAmount = Math.min(feverAmount + 34, 100);
+                if (feverAmount >= 100 && !isFever) startFever();
+                nextOrder();
+            }
+        }
+        score += isFever ? pts * 2 : pts;
+        updateScore();
+    }
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (!gameActive || isPresenting) return;
+        Array.from(e.changedTouches).forEach(t => {
+            let found = null;
+            for (let i = conveyorIngredients.length - 1; i >= 0; i--) {
+                const ing = conveyorIngredients[i];
+                const d = Math.sqrt((t.clientX - ing.x)**2 + (t.clientY - ing.y)**2);
+                if (d < 80 && !ing.isDragged && !ing.autoFlying) {
+                    found = ing;
+                    ing.autoFlying = true;
+                    ing.startX = ing.x;
+                    ing.startY = ing.y;
+                    ing.flyProgress = 0;
+                    break;
+                }
+            }
+            activeTouches.set(t.identifier, { x: t.clientX, y: t.clientY, target: found });
+        });
+    }, { passive: false });
+
+    function startFever() {
+        isFever = true;
+        document.body.style.backgroundColor = '#1b5e20';
+        setTimeout(() => {
+            isFever = false;
+            feverAmount = 0;
+            document.body.style.backgroundColor = '#1a1a1a';
+            updateScore();
+        }, 8000);
+    }
+
+</script>
+</body>
+</html>
